@@ -56,3 +56,11 @@ Request body:
 Success response: `{"text": "...", "finishReason": "STOP"}`
 
 Error response: `{"error": "..."}` with an appropriate HTTP status code.
+
+## Logging
+
+The server logs every HTTP exchange to `http-exchanges.log` in the working directory: client requests and responses, as well as the requests sent to and responses received from the Google API. Each entry contains the timestamp, method, URL, status, headers, and the exact request/response body.
+
+- Set the `LOG_FILE` environment variable to use a different log file.
+- The API key (`x-goog-api-key`), authorization, and cookie headers are redacted and never written to the log.
+- Note that prompts and model responses are stored verbatim in the log file.
