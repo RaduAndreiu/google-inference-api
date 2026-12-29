@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Google Inference API Client</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="container">
+    <h1>Google LLM Inference</h1>
+    <form id="prompt-form">
+      <div class="settings">
+        <label>
+          Model
+          <input id="model" list="model-list" value="gemini-2.0-flash" required>
+          <datalist id="model-list">
+            <option value="gemini-2.0-flash"></option>
+            <option value="gemini-2.5-flash"></option>
+            <option value="gemini-2.5-pro"></option>
+            <option value="gemini-1.5-flash"></option>
+            <option value="gemini-1.5-pro"></option>
+          </datalist>
+        </label>
+        <label>
+          Temperature
+          <input id="temperature" type="number" min="0" max="2" step="0.1" value="1.0">
+        </label>
+        <label>
+          Max output tokens
+          <input id="maxOutputTokens" type="number" min="1" step="1" value="1024">
+        </label>
+      </div>
+      <label>
+        Prompt
+        <textarea id="prompt" rows="6" placeholder="Ask something..." required></textarea>
+      </label>
+      <button id="send" type="submit">Send</button>
+    </form>
+    <section id="response-section" hidden>
+      <h2>Response</h2>
+      <pre id="response"></pre>
+    </section>
+    <p id="status" role="status"></p>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
