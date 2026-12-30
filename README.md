@@ -36,7 +36,7 @@ A browser interface to configure generation settings, send prompts, and receive 
 - **Max output tokens**: maximum length of the response.
 - **Prompt**: your prompt; press Send.
 
-The backend calls `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with your key and returns the generated text.
+The backend calls `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with your key and returns Google's response body. The browser extracts the generated text for display.
 
 ## API
 
@@ -53,9 +53,7 @@ Request body:
 }
 ```
 
-Success response: `{"text": "...", "finishReason": "STOP"}`
-
-Error response: `{"error": "..."}` with an appropriate HTTP status code.
+Google responses, including errors, are passed through with their original body, status code, and content type. Requests that fail before reaching Google (for example validation errors or a missing API key) return `{"error": "..."}` with an appropriate HTTP status code.
 
 ## Logging
 

@@ -25,9 +25,20 @@ form.addEventListener('submit', async (event) => {
     });
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error || `Request failed with status ${res.status}`);
+      const message =
+        data.error && typeof data.error === 'object'
+          ? data.error.message
+          : data.error;
+      throw new Error(message || `Request failed with status ${res.status}`);
     }
-    responseEl.textContent = data.text;
+    let text = '';
+    for (const candidate of data.candidates || []) {
+      const parts = candidate.content ? candidate.content.parts || [] : [];
+      for (const part of parts) {
+        text += part.text || '';
+      }
+    }
+    responseEl.textContent = text || JSON.stringify(data, null, 2);
     responseSection.hidden = false;
     statusEl.textContent = '';
   } catch (err) {
