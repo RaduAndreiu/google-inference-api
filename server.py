@@ -76,28 +76,24 @@ def call_google(model, prompt, temperature, max_output_tokens):
             log_exchange(
                 "response", "POST", url, resp.headers, raw_response, status=resp.status
             )
-            data = json.loads(raw_response.decode("utf-8"))
+            content_type = resp.headers.get("Content-Type", "application/json")
+            return raw_response, content_type, resp.status
     except error.HTTPError as exc:
         detail = exc.read()
         log_exchange(
             "response", "POST", url, exc.headers or {}, detail, status=exc.code
         )
-        detail_text = detail.decode("utf-8", errors="replace")
-        try:
-            message = json.loads(detail_text).get("error", {}).get("message", detail_text)
-        except json.JSONDecodeError:
-            message = detail_text
-        return {"error": message}, exc.code
+        content_type = (
+            exc.headers.get("Content-Type", "application/json")
+            if exc.headers
+            else "application/json"
+        )
+        return detail, content_type, exc.code
     except error.URLError as exc:
-        return {"error": f"Could not reach the Google API: {exc.reason}"}, 502
-
-    candidates = data.get("candidates") or []
-    if not candidates:
-        return {"error": f"Unexpected Google API response: {json.dumps(data)}"}, 502
-    candidate = candidates[0]
-    parts = candidate.get("content", {}).get("parts", [])
-    text = "".join(part.get("text", "") for part in parts)
-    return {"text": text, "finishReason": candidate.get("finishReason", "")}, 200
+        content = json.dumps(
+            {"error": f"Could not reach the Google API: {exc.reason}"}
+        ).encode("utf-8")
+        return content, "application/json", 502
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -143,8 +139,10 @@ class Handler(BaseHTTPRequestHandler):
                 {"error": "Invalid temperature or maxOutputTokens."}, 400
             )
             return
-        result, status = call_google(model, prompt, temperature, max_output_tokens)
-        self._send_json(result, status)
+        content, content_type, status = call_google(
+            model, prompt, temperature, max_output_tokens
+        )
+        self._send_raw(content, content_type, status)
 
     def _serve_file(self, path):
         if not path.is_file():
@@ -168,8 +166,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_json(self, payload, status=200):
         content = json.dumps(payload).encode("utf-8")
+        self._send_raw(content, "application/json", status)
+
+    def _send_raw(self, content, content_type, status):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
@@ -177,10 +178,7 @@ class Handler(BaseHTTPRequestHandler):
             "response",
             self.command,
             self.path,
-            {
-                "Content-Type": "application/json",
-                "Content-Length": str(len(content)),
-            },
+            {"Content-Type": content_type, "Content-Length": str(len(content))},
             content,
             status=status,
         )
