@@ -1,5 +1,7 @@
 import json
 import os
+import threading
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib import error, request
@@ -10,6 +12,7 @@ STATIC_DIR = BASE_DIR / "static"
 API_KEY = os.environ.get("GOOGLE_API_KEY", "")
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8000"))
+LOG_FILE = os.environ.get("LOG_FILE", "http-exchanges.log")
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-2.0-flash"
 
@@ -18,6 +21,33 @@ CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
 }
+
+SENSITIVE_HEADERS = {
+    "authorization",
+    "proxy-authorization",
+    "x-goog-api-key",
+    "cookie",
+    "set-cookie",
+}
+
+_log_lock = threading.Lock()
+
+
+def log_exchange(kind, method, target, headers, body=b"", status=None):
+    timestamp = datetime.now(timezone.utc).isoformat()
+    line = f"\n=== {timestamp} {kind} {method} {target}"
+    if status is not None:
+        line += f" -> {status}"
+    line += "\n"
+    with _log_lock, open(LOG_FILE, "ab") as log:
+        log.write(line.encode("utf-8"))
+        for name, value in headers.items():
+            if name.lower() in SENSITIVE_HEADERS:
+                value = "[REDACTED]"
+            log.write(f"{name}: {value}\n".encode("utf-8"))
+        log.write(b"--- body ---\n")
+        log.write(body)
+        log.write(b"\n--- end ---\n")
 
 
 def call_google(model, prompt, temperature, max_output_tokens):
@@ -28,24 +58,35 @@ def call_google(model, prompt, temperature, max_output_tokens):
             "maxOutputTokens": max_output_tokens,
         },
     }
+    raw = json.dumps(body).encode("utf-8")
+    url = API_URL.format(model=model)
     req = request.Request(
-        API_URL.format(model=model),
-        data=json.dumps(body).encode("utf-8"),
+        url,
+        data=raw,
         headers={
             "Content-Type": "application/json",
             "x-goog-api-key": API_KEY,
         },
         method="POST",
     )
+    log_exchange("request", "POST", url, req.headers, raw)
     try:
         with request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+            raw_response = resp.read()
+            log_exchange(
+                "response", "POST", url, resp.headers, raw_response, status=resp.status
+            )
+            data = json.loads(raw_response.decode("utf-8"))
     except error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = exc.read()
+        log_exchange(
+            "response", "POST", url, exc.headers or {}, detail, status=exc.code
+        )
+        detail_text = detail.decode("utf-8", errors="replace")
         try:
-            message = json.loads(detail).get("error", {}).get("message", detail)
+            message = json.loads(detail_text).get("error", {}).get("message", detail_text)
         except json.JSONDecodeError:
-            message = detail
+            message = detail_text
         return {"error": message}, exc.code
     except error.URLError as exc:
         return {"error": f"Could not reach the Google API: {exc.reason}"}, 502
@@ -61,6 +102,7 @@ def call_google(model, prompt, temperature, max_output_tokens):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        log_exchange("request", "GET", self.path, self.headers)
         if self.path in ("/", "/index.html"):
             self._serve_file(STATIC_DIR / "index.html")
         elif self.path.startswith("/static/"):
@@ -69,6 +111,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "Not found"}, 404)
 
     def do_POST(self):
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = 0
+        raw = self.rfile.read(length) if length else b""
+        log_exchange("request", "POST", self.path, self.headers, raw)
         if self.path != "/api/generate":
             self._send_json({"error": "Not found"}, 404)
             return
@@ -78,8 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         try:
-            length = int(self.headers.get("Content-Length", 0))
-            data = json.loads(self.rfile.read(length) or b"{}")
+            data = json.loads(raw or b"{}")
         except (ValueError, json.JSONDecodeError):
             self._send_json({"error": "Invalid JSON body."}, 400)
             return
@@ -110,6 +157,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
+        log_exchange(
+            "response",
+            self.command,
+            self.path,
+            {"Content-Type": content_type, "Content-Length": str(len(content))},
+            content,
+            status=200,
+        )
 
     def _send_json(self, payload, status=200):
         content = json.dumps(payload).encode("utf-8")
@@ -118,12 +173,26 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)
+        log_exchange(
+            "response",
+            self.command,
+            self.path,
+            {
+                "Content-Type": "application/json",
+                "Content-Length": str(len(content)),
+            },
+            content,
+            status=status,
+        )
 
 
 def main():
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     key_status = "set" if API_KEY else "MISSING - set GOOGLE_API_KEY"
-    print(f"Serving on http://{HOST}:{PORT} (GOOGLE_API_KEY: {key_status})")
+    print(
+        f"Serving on http://{HOST}:{PORT} "
+        f"(GOOGLE_API_KEY: {key_status}, logging to {LOG_FILE})"
+    )
     server.serve_forever()
 
 
