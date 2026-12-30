@@ -14,6 +14,7 @@ form.addEventListener('submit', async (event) => {
     model: document.getElementById('model').value.trim(),
     temperature: parseFloat(document.getElementById('temperature').value),
     maxOutputTokens: parseInt(document.getElementById('maxOutputTokens').value, 10),
+    thinkingLevel: document.getElementById('thinkingLevel').value,
     prompt: document.getElementById('prompt').value,
   };
 

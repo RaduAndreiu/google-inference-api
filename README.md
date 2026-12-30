@@ -34,6 +34,7 @@ A browser interface to configure generation settings, send prompts, and receive 
 - **Model**: any Gemini model name, e.g. `gemini-2.0-flash` (suggestions provided in the UI).
 - **Temperature**: 0–2, controls randomness.
 - **Max output tokens**: maximum length of the response.
+- **Thinking level**: optional `minimal`, `low`, `medium`, `high`, or `xhigh`; leave **Model default** to omit the setting. Support depends on the selected model (Gemini 2.5 series uses `thinkingBudget` instead).
 - **Prompt**: your prompt; press Send.
 
 The backend calls `generativelanguage.googleapis.com/v1beta/models/<model>:generateContent` with your key and returns Google's response body. The browser extracts the generated text for display.
@@ -52,6 +53,8 @@ Request body:
   "prompt": "Hello!"
 }
 ```
+
+The optional client field `thinkingLevel` is forwarded as `generationConfig.thinkingConfig.thinkingLevel`. An empty value omits it so the model's default applies.
 
 Google responses, including errors, are passed through with their original body, status code, and content type. Requests that fail before reaching Google (for example validation errors or a missing API key) return `{"error": "..."}` with an appropriate HTTP status code.
 
