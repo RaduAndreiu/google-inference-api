@@ -15,6 +15,7 @@ PORT = int(os.environ.get("PORT", "8000"))
 LOG_FILE = os.environ.get("LOG_FILE", "http-exchanges.log")
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 DEFAULT_MODEL = "gemini-2.0-flash"
+THINKING_LEVELS = ("minimal", "low", "medium", "high", "xhigh")
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -50,13 +51,16 @@ def log_exchange(kind, method, target, headers, body=b"", status=None):
         log.write(b"\n--- end ---\n")
 
 
-def call_google(model, prompt, temperature, max_output_tokens):
+def call_google(model, prompt, temperature, max_output_tokens, thinking_level=""):
+    generation_config = {
+        "temperature": temperature,
+        "maxOutputTokens": max_output_tokens,
+    }
+    if thinking_level:
+        generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
     body = {
         "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": temperature,
-            "maxOutputTokens": max_output_tokens,
-        },
+        "generationConfig": generation_config,
     }
     raw = json.dumps(body).encode("utf-8")
     url = API_URL.format(model=model)
@@ -139,8 +143,19 @@ class Handler(BaseHTTPRequestHandler):
                 {"error": "Invalid temperature or maxOutputTokens."}, 400
             )
             return
+        thinking_level = str(data.get("thinkingLevel") or "").strip().lower()
+        if thinking_level and thinking_level not in THINKING_LEVELS:
+            self._send_json(
+                {
+                    "error": "Invalid thinkingLevel. Expected one of: "
+                    + ", ".join(THINKING_LEVELS)
+                    + "."
+                },
+                400,
+            )
+            return
         content, content_type, status = call_google(
-            model, prompt, temperature, max_output_tokens
+            model, prompt, temperature, max_output_tokens, thinking_level
         )
         self._send_raw(content, content_type, status)
 
